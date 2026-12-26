@@ -12,6 +12,9 @@
 #include <android/log.h>
 #include <hardware/hardware.h>
 #include <log/log.h>
+
+#include <atomic>
+
 #ifndef IMPL_V2
 #include "fingerprint.h"
 #else
@@ -73,6 +76,8 @@ class Session : public BnSession {
     fingerprint_device_t* mDevice;
     LockoutTracker mLockoutTracker;
     bool mClosed = false;
+    // Set once the vendor HAL reports an error, see cancel()
+    std::atomic<bool> mErrorReported = false;
 
     // static ndk::ScopedAStatus ErrorFilter(int32_t error);
     static Error VendorErrorFilter(int32_t error, int32_t* vendorCode);

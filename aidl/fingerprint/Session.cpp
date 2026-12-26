@@ -238,11 +238,17 @@ ndk::ScopedAStatus Session::cancel() {
         mUdfpsHandler->cancel();
     }
 
+    mErrorReported = false;
     int ret = mDevice->cancel(mDevice);
 
     if (ret == 0) {
-        navigationEnd();
-        mCb->onError(Error::CANCELED, 0 /* vendorCode */);
+        // Some vendor HALs, like Goodix, report the cancellation from within cancel(). Don't
+        // report it again: the framework may have started the next operation by then, and
+        // would take the second error as the end of that one.
+        if (!mErrorReported) {
+            navigationEnd();
+            mCb->onError(Error::CANCELED, 0 /* vendorCode */);
+        }
         return ndk::ScopedAStatus::ok();
     }
 
@@ -373,6 +379,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
             int32_t vendorCode = 0;
             Error result = VendorErrorFilter(msg->data.error, &vendorCode);
             ALOGD("onError(%hhd, %d)", result, vendorCode);
+            mErrorReported = true;
             navigationEnd();
             mCb->onError(result, vendorCode);
         } break;
@@ -399,11 +406,11 @@ void Session::notify(const fingerprint_msg_t* msg) {
             ALOGD("onEnrollResult(fid=%d, rem=%d)", msg->data.enroll.finger.fid,
                   msg->data.enroll.samples_remaining);
 #endif
-            mCb->onEnrollmentProgress(msg->data.enroll.finger.fid,
-                                      msg->data.enroll.samples_remaining);
             if (msg->data.enroll.samples_remaining == 0) {
                 navigationEnd();
             }
+            mCb->onEnrollmentProgress(msg->data.enroll.finger.fid,
+                                      msg->data.enroll.samples_remaining);
 
         } break;
         case FINGERPRINT_TEMPLATE_REMOVED: {
@@ -412,10 +419,10 @@ void Session::notify(const fingerprint_msg_t* msg) {
                   msg->data.removed.finger.gid, msg->data.removed.remaining_templates);
             std::vector<int> enrollments;
             enrollments.push_back(msg->data.removed.finger.fid);
-            mCb->onEnrollmentsRemoved(enrollments);
             if (msg->data.removed.remaining_templates == 0) {
                 navigationEnd();
             }
+            mCb->onEnrollmentsRemoved(enrollments);
 #else
             std::vector<int32_t> enrollments;
             enrollments.reserve(NUM_FINGERS);
@@ -425,8 +432,8 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 ALOGD("onRemove(fid=%d)", fid);
                 enrollments.push_back(fid);
             }
-            mCb->onEnrollmentsRemoved(enrollments);
             navigationEnd();
+            mCb->onEnrollmentsRemoved(enrollments);
 #endif
         } break;
         case FINGERPRINT_AUTHENTICATED: {
@@ -444,9 +451,9 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 if (mUdfpsHandler) {
                     mUdfpsHandler->onAuthenticationSucceeded();
                 }
+                navigationEnd();
                 mCb->onAuthenticationSucceeded(msg->data.authenticated.finger.fid, authToken);
                 mLockoutTracker.reset(true);
-                navigationEnd();
             } else {
                 if (mUdfpsHandler) {
                     mUdfpsHandler->onAuthenticationFailed();
@@ -463,9 +470,9 @@ void Session::notify(const fingerprint_msg_t* msg) {
             static std::vector<int> enrollments;
             enrollments.push_back(msg->data.enumerated.finger.fid);
             if (msg->data.enumerated.remaining_templates == 0) {
+                navigationEnd();
                 mCb->onEnrollmentsEnumerated(enrollments);
                 enrollments.clear();
-                navigationEnd();
             }
 #else
             std::vector<int32_t> enrollments;
@@ -476,8 +483,8 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 ALOGD("onEnumerate(fid=%d)", fid);
                 enrollments.push_back(fid);
             }
-            mCb->onEnrollmentsEnumerated(enrollments);
             navigationEnd();
+            mCb->onEnrollmentsEnumerated(enrollments);
 #endif
         } break;
 #ifdef IMPL_V2
