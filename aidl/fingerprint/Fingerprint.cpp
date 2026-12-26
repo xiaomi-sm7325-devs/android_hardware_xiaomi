@@ -6,6 +6,7 @@
  */
 
 #include "Fingerprint.h"
+#include "Navigation.h"
 
 #include <android-base/properties.h>
 #include <fingerprint.sysprop.h>
@@ -161,6 +162,10 @@ fingerprint_device_t* Fingerprint::openFingerprintHal(const char* class_name,
     if (fp_device->set_notify(fp_device, Fingerprint::notify) != 0) {
         ALOGE("Can't register fingerprint module callback");
         return nullptr;
+    }
+
+    if (mConfig->get<bool>("navigation_gesture")) {
+        navigationInit(hw_mdl);
     }
 
     return fp_device;

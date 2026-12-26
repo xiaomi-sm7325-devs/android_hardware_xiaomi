@@ -16,6 +16,7 @@ cc_binary {
         "Fingerprint.cpp",
         "FingerprintConfig.cpp",
         "LockoutTracker.cpp",
+        "Navigation.cpp",
         "Session.cpp",
         "service.cpp",
     ],

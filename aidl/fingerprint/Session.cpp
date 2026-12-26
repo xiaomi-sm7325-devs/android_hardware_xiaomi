@@ -10,6 +10,7 @@
 #include "Session.h"
 
 #include "CancellationSignal.h"
+#include "Navigation.h"
 
 namespace aidl::android::hardware::biometrics::fingerprint {
 
@@ -63,6 +64,7 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
                                    std::shared_ptr<ICancellationSignal>* out) {
     hw_auth_token_t authToken;
     translate(hat, authToken);
+    navigationBegin();
 #ifndef IMPL_V2
     int error = mDevice->enroll(mDevice, &authToken, mUserId, 60);
 #else
@@ -80,6 +82,7 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
 ndk::ScopedAStatus Session::authenticate(int64_t operationId,
                                          std::shared_ptr<ICancellationSignal>* out) {
     checkSensorLockout();
+    navigationBegin();
 #ifndef IMPL_V2
     int error = mDevice->authenticate(mDevice, operationId, mUserId);
 #else
@@ -103,6 +106,7 @@ ndk::ScopedAStatus Session::detectInteraction(std::shared_ptr<ICancellationSigna
 }
 
 ndk::ScopedAStatus Session::enumerateEnrollments() {
+    navigationBegin();
     int error = mDevice->enumerate(mDevice);
     if (error) {
         ALOGE("enumerate failed: %d", error);
@@ -113,6 +117,7 @@ ndk::ScopedAStatus Session::enumerateEnrollments() {
 
 ndk::ScopedAStatus Session::removeEnrollments(const std::vector<int32_t>& enrollmentIds) {
     ALOGI("removeEnrollments, size: %zu", enrollmentIds.size());
+    navigationBegin();
 
 #ifndef IMPL_V2
     for (int32_t fid : enrollmentIds) {
@@ -236,6 +241,7 @@ ndk::ScopedAStatus Session::cancel() {
     int ret = mDevice->cancel(mDevice);
 
     if (ret == 0) {
+        navigationEnd();
         mCb->onError(Error::CANCELED, 0 /* vendorCode */);
         return ndk::ScopedAStatus::ok();
     }
@@ -367,6 +373,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
             int32_t vendorCode = 0;
             Error result = VendorErrorFilter(msg->data.error, &vendorCode);
             ALOGD("onError(%hhd, %d)", result, vendorCode);
+            navigationEnd();
             mCb->onError(result, vendorCode);
         } break;
         case FINGERPRINT_ACQUIRED: {
@@ -394,6 +401,9 @@ void Session::notify(const fingerprint_msg_t* msg) {
 #endif
             mCb->onEnrollmentProgress(msg->data.enroll.finger.fid,
                                       msg->data.enroll.samples_remaining);
+            if (msg->data.enroll.samples_remaining == 0) {
+                navigationEnd();
+            }
 
         } break;
         case FINGERPRINT_TEMPLATE_REMOVED: {
@@ -403,6 +413,9 @@ void Session::notify(const fingerprint_msg_t* msg) {
             std::vector<int> enrollments;
             enrollments.push_back(msg->data.removed.finger.fid);
             mCb->onEnrollmentsRemoved(enrollments);
+            if (msg->data.removed.remaining_templates == 0) {
+                navigationEnd();
+            }
 #else
             std::vector<int32_t> enrollments;
             enrollments.reserve(NUM_FINGERS);
@@ -413,6 +426,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 enrollments.push_back(fid);
             }
             mCb->onEnrollmentsRemoved(enrollments);
+            navigationEnd();
 #endif
         } break;
         case FINGERPRINT_AUTHENTICATED: {
@@ -432,6 +446,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 }
                 mCb->onAuthenticationSucceeded(msg->data.authenticated.finger.fid, authToken);
                 mLockoutTracker.reset(true);
+                navigationEnd();
             } else {
                 if (mUdfpsHandler) {
                     mUdfpsHandler->onAuthenticationFailed();
@@ -450,6 +465,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
             if (msg->data.enumerated.remaining_templates == 0) {
                 mCb->onEnrollmentsEnumerated(enrollments);
                 enrollments.clear();
+                navigationEnd();
             }
 #else
             std::vector<int32_t> enrollments;
@@ -461,6 +477,7 @@ void Session::notify(const fingerprint_msg_t* msg) {
                 enrollments.push_back(fid);
             }
             mCb->onEnrollmentsEnumerated(enrollments);
+            navigationEnd();
 #endif
         } break;
 #ifdef IMPL_V2
