@@ -32,6 +32,7 @@ class Fingerprint : public BnFingerprint {
                                      std::shared_ptr<ISession>* out) override;
 
   private:
+    bool openDevice();
     fingerprint_device_t* openFingerprintHal(const char* class_name, const char* module_id);
     std::vector<SensorLocation> getSensorLocations();
     static void notify(const fingerprint_msg_t* msg);
@@ -41,9 +42,10 @@ class Fingerprint : public BnFingerprint {
     LockoutTracker mLockoutTracker;
     FingerprintSensorType mSensorType;
 
-    fingerprint_device_t* mDevice;
-    UdfpsHandlerFactory* mUdfpsHandlerFactory;
-    UdfpsHandler* mUdfpsHandler;
+    bool mModuleFound = false;
+    fingerprint_device_t* mDevice = nullptr;
+    UdfpsHandlerFactory* mUdfpsHandlerFactory = nullptr;
+    UdfpsHandler* mUdfpsHandler = nullptr;
 };
 
 }  // namespace aidl::android::hardware::biometrics::fingerprint
